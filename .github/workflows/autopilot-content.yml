@@ -1,0 +1,69 @@
+name: Autopilot content
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Optional topic override
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autopilot-content
+  cancel-in-progress: false
+
+jobs:
+  create-content:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Check repository for leaked credentials
+        run: bash scripts/secret_scan.sh
+      - name: Install tools and Python dependencies
+        run: bash scripts/setup_tools.sh
+      - name: Load private memory
+        if: ${{ vars.MEMORY_SYNC_ENABLED == 'true' }}
+        env:
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+        run: bash scripts/sync_memory.sh pull
+      - name: Generate three distinct channel variants and digital product
+        env:
+          TOPIC: ${{ inputs.topic }}
+          IG2_TOPIC: ${{ vars.IG2_TOPIC }}
+          IG_PRODUCT_TOPIC: ${{ vars.IG_PRODUCT_TOPIC }}
+          GROQ_API_KEY_1: ${{ secrets.GROQ_API_KEY_1 }}
+          GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
+          GROQ_API_KEY_3: ${{ secrets.GROQ_API_KEY_3 }}
+          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+          GH_PAT_2: ${{ secrets.GH_PAT_2 }}
+          HF_TOKEN_1: ${{ secrets.HF_TOKEN_1 }}
+          HF_TOKEN_2: ${{ secrets.HF_TOKEN_2 }}
+        run: bash scripts/generate_content.sh
+      - name: Save generated content as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: autopilot-content-${{ github.run_id }}
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Update private topic and work memory
+        if: ${{ vars.MEMORY_SYNC_ENABLED == 'true' }}
+        run: python scripts/update_memory.py --plan output/main/plan.json
+      - name: Sync private memory
+        if: ${{ always() && vars.MEMORY_SYNC_ENABLED == 'true' }}
+        env:
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+        run: bash scripts/sync_memory.sh push

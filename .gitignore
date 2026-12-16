@@ -1,0 +1,37 @@
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+secrets
+secrets/
+secret*
+!scripts/secret_scan.sh
+*.key
+*.pem
+*.p12
+*.pfx
+*token*.json
+client_secret*.json
+credentials*.json
+auth*.json
+config.local.*
+rclone.conf
+*.rclone.conf
+
+# Generated content, memory checkout, and tool installations
+.memory/
+tools/
+output/
+artifacts/
+temp/
+tmp/
+cache/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local editor and OS files
+.DS_Store
+.idea/
+.vscode/

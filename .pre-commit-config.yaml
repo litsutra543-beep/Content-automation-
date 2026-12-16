@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: secret-scan
+        name: Scan staged content for credentials
+        entry: bash scripts/secret_scan.sh --staged
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
