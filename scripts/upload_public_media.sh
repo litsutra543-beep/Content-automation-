@@ -15,7 +15,7 @@ if [[ ! -f "$local_file" ]]; then
   exit 1
 fi
 case "$output_name" in
-  main_url|second_url|product_url|instagram_first_url|instagram_second_url) ;;
+  main_url|second_url|product_url|instagram_url|instagram_first_url|instagram_second_url) ;;
   *)
     printf 'Unsupported output name: %s\n' "$output_name" >&2
     exit 2

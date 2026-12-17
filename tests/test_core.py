@@ -8,8 +8,9 @@ from unittest.mock import patch
 
 import requests
 
-from src import llm_router, product_factory, publisher, seo_planner
+from src import llm_router, product_factory, publisher, seo_planner, video_factory
 from scripts.update_memory import update_memory
+from vedika.voice_call import report_text
 
 
 class RouterTests(unittest.TestCase):
@@ -218,6 +219,48 @@ class PipelineGuardTests(unittest.TestCase):
             [("instagram_first", "ig-id"), ("instagram_second", "ig-id")],
         )
 
+    def test_publisher_runs_one_video_per_platform_and_records_post_ids(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            memory_dir = root / ".memory"
+            memory_dir.mkdir()
+            (memory_dir / "vedikamemory.md").write_text("# Memory\n", encoding="utf-8")
+            environment = {
+                "PUBLISH_ENABLED": "true",
+                "YT_CLIENT_SECRET_JSON": "{}",
+                "YT_TOKEN_JSON": "{}",
+                "META_ACCESS_TOKEN": "test-token",
+                "FB_PAGE_ID": "fb-id",
+                "IG_PAGE_1_ID": "ig-id",
+                "VIDEO_PUBLIC_URL_INSTAGRAM": "https://cdn.example/instagram.mp4",
+            }
+            for channel in ("youtube", "instagram", "facebook"):
+                video = root / channel / "content.mp4"
+                video.parent.mkdir()
+                video.write_bytes(b"mp4")
+                (video.parent / "plan.json").write_text(
+                    json.dumps({"title": channel, "description": channel, "tags": []}),
+                    encoding="utf-8",
+                )
+                environment[f"VIDEO_PATH_{channel.upper()}"] = str(video)
+                environment[f"CONTENT_METADATA_{channel.upper()}"] = str(video.parent / "plan.json")
+
+            with (
+                patch.dict(os.environ, environment, clear=True),
+                patch("src.publisher.Path", side_effect=lambda path=".": root / path),
+                patch.object(publisher, "_publish_youtube", return_value={"video_id": "yt-id"}),
+                patch.object(publisher, "_publish_instagram", return_value={"media_id": "ig-media-id"}),
+                patch.object(publisher, "_publish_facebook_reel", return_value={"video_id": "fb-id"}),
+            ):
+                result = publisher.publish()
+
+            memory = (memory_dir / "vedikamemory.md").read_text(encoding="utf-8")
+
+        self.assertEqual(len(result), 3)
+        self.assertIn("published:youtube:yt-id", memory)
+        self.assertIn("published:instagram:ig-media-id", memory)
+        self.assertIn("published:facebook:fb-id", memory)
+
     def test_media_upload_accepts_instagram_workflow_outputs(self):
         script = Path(__file__).parents[1] / "scripts" / "upload_public_media.sh"
         with tempfile.TemporaryDirectory() as temporary:
@@ -252,6 +295,34 @@ class PipelineGuardTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f"{output_name}={url}", output_file.read_text(encoding="utf-8"))
+
+    def test_video_factory_splits_narration_and_emits_short_center_caption_cues(self):
+        scenes = video_factory._scenes("First scene ends here. Another scene follows!")
+        self.assertEqual(scenes, ["First scene ends here.", "Another scene follows!"])
+        with tempfile.TemporaryDirectory() as temporary:
+            captions = Path(temporary) / "captions.ass"
+            video_factory._write_captions(captions, scenes, [2.0, 3.0])
+            dialogue = [
+                line for line in captions.read_text(encoding="utf-8").splitlines()
+                if line.startswith("Dialogue:")
+            ]
+        self.assertEqual(len(dialogue), 4)
+        self.assertTrue(all(len(line.rsplit(",", 1)[-1].split()) <= 2 for line in dialogue))
+
+    def test_youtube_shorts_label_is_added_only_below_one_minute(self):
+        metadata = {"title": "Title", "description": "Description", "tags": ["history"]}
+        short = publisher._youtube_snippet(metadata, 59.9)
+        regular = publisher._youtube_snippet(metadata, 60.0)
+        self.assertIn("#Shorts", short["description"])
+        self.assertIn("Shorts", short["tags"])
+        self.assertNotIn("#Shorts", regular["description"])
+        self.assertNotIn("Shorts", regular["tags"])
+
+    def test_vedika_report_has_short_voice_note_length(self):
+        message = " ".join(["Daily project update"] * 10)
+        text = report_text(message)
+        self.assertIn("AI-generated", text)
+        self.assertGreaterEqual(len(text.split()), 40)
 
 
 if __name__ == "__main__":

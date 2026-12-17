@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -52,20 +54,44 @@ def _load_metadata(path_value: str) -> dict[str, Any]:
     return value
 
 
+def _youtube_snippet(metadata: dict[str, Any], duration_seconds: float) -> dict[str, Any]:
+    description = str(metadata["description"])[:5000]
+    tags = [str(tag)[:100] for tag in metadata.get("tags", [])[:25]]
+    if duration_seconds < 60:
+        if "#Shorts" not in description:
+            description = f"{description[:4880]}\n\n#Shorts"
+        if "Shorts" not in tags:
+            tags = tags[:24] + ["Shorts"]
+    return {
+        "title": str(metadata["title"])[:100],
+        "description": description,
+        "tags": tags,
+        "categoryId": "27",
+    }
+
+
 def _publish_youtube(video_path: Path, metadata: dict[str, Any]) -> dict[str, Any]:
     from googleapiclient.http import MediaFileUpload
 
     service = _youtube_service()
-    description = str(metadata["description"])[:4880]
-    if "#Shorts" not in description:
-        description = f"{description}\n\n#Shorts"
+    duration_result = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(video_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    duration_seconds = float(duration_result.stdout.strip())
     body = {
-        "snippet": {
-            "title": str(metadata["title"])[:100],
-            "description": description,
-            "tags": [str(tag)[:100] for tag in metadata.get("tags", [])[:24]] + ["Shorts"],
-            "categoryId": "27",
-        },
+        "snippet": _youtube_snippet(metadata, duration_seconds),
         "status": {
             "privacyStatus": os.getenv("YT_PRIVACY_STATUS", "public"),
             "selfDeclaredMadeForKids": False,
@@ -131,6 +157,7 @@ def _publish_facebook_reel(video_path: Path, metadata: dict[str, Any]) -> dict[s
             upload_url,
             headers={
                 "Authorization": f"OAuth {token}",
+                "Content-Type": "application/octet-stream",
                 "offset": "0",
                 "file_size": str(video_path.stat().st_size),
             },
@@ -151,6 +178,66 @@ def _publish_facebook_reel(video_path: Path, metadata: dict[str, Any]) -> dict[s
     )
     finish.raise_for_status()
     return {"channel": "facebook", "status": "published", "video_id": video_id}
+
+
+def _record_published_post(channel: str, post_id: str) -> None:
+    memory_path = Path(".memory/vedikamemory.md")
+    if not memory_path.parent.exists():
+        return
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with memory_path.open("a", encoding="utf-8") as memory:
+        memory.write(f"\n- Published {channel} post `{post_id}` at {timestamp}.\n")
+        memory.write(f"<!-- published:{channel}:{post_id}:{timestamp} -->\n")
+
+
+def _publish_daily_batch() -> list[dict[str, Any]]:
+    video_paths = {
+        channel: Path(_env(f"VIDEO_PATH_{channel.upper()}"))
+        for channel in ("youtube", "instagram", "facebook")
+    }
+    metadata = {
+        channel: _load_metadata(
+            os.getenv(f"CONTENT_METADATA_{channel.upper()}", f"output/{channel}/plan.json")
+        )
+        for channel in video_paths
+    }
+    for path in video_paths.values():
+        if not path.is_file():
+            raise FileNotFoundError(f"Video file not found: {path}")
+    for name in ("YT_CLIENT_SECRET_JSON", "YT_TOKEN_JSON", "META_ACCESS_TOKEN", "FB_PAGE_ID", "IG_PAGE_1_ID"):
+        _env(name)
+
+    actions = (
+        ("youtube", lambda: _publish_youtube(video_paths["youtube"], metadata["youtube"])),
+        (
+            "instagram",
+            lambda: _publish_instagram(
+                "instagram",
+                _env("IG_PAGE_1_ID"),
+                f"{metadata['instagram']['title']}\n\n{metadata['instagram']['description']}",
+                _env("VIDEO_PUBLIC_URL_INSTAGRAM"),
+            ),
+        ),
+        ("facebook", lambda: _publish_facebook_reel(video_paths["facebook"], metadata["facebook"])),
+    )
+    results: list[dict[str, Any]] = []
+    failures: list[str] = []
+    for channel, action in actions:
+        try:
+            result = action()
+            results.append(result)
+            post_id = result.get("video_id") or result.get("media_id")
+            if post_id:
+                _record_published_post(channel, str(post_id))
+            print(f"{channel}: published.")
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            reason = f"HTTP {status}" if status else type(exc).__name__
+            failures.append(f"{channel} ({reason})")
+            print(f"{channel}: failed ({reason}).", file=sys.stderr)
+    if failures:
+        raise RuntimeError("One or more publishing destinations failed: " + ", ".join(failures))
+    return results
 
 
 def _publish_instagram(account: str, page_id: str, caption: str, media_url: str) -> dict[str, Any]:
@@ -193,6 +280,14 @@ def publish() -> list[dict[str, Any]]:
     if os.getenv("PUBLISH_ENABLED", "").lower() != "true":
         print("Publishing skipped: set the PUBLISH_ENABLED Actions variable to true to opt in.")
         return []
+
+    batch_variables = (
+        "VIDEO_PATH_YOUTUBE",
+        "VIDEO_PATH_INSTAGRAM",
+        "VIDEO_PATH_FACEBOOK",
+    )
+    if all(os.getenv(name) for name in batch_variables):
+        return _publish_daily_batch()
 
     six_variant_paths = (
         "VIDEO_PATH_YOUTUBE_FIRST",
@@ -306,8 +401,17 @@ def _youtube_reach() -> dict[str, Any]:
     if not items:
         return {"channel": "youtube", "status": "no_channel"}
     playlist_id = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
-    videos = service.playlistItems().list(part="contentDetails", playlistId=playlist_id, maxResults=10).execute()
-    ids = [item["contentDetails"]["videoId"] for item in videos.get("items", [])]
+    videos = service.playlistItems().list(
+        part="contentDetails,snippet", playlistId=playlist_id, maxResults=50
+    ).execute()
+    cutoff = datetime.now(timezone.utc).timestamp() - 24 * 60 * 60
+    ids = [
+        item["contentDetails"]["videoId"]
+        for item in videos.get("items", [])
+        if datetime.fromisoformat(
+            item["snippet"]["publishedAt"].replace("Z", "+00:00")
+        ).timestamp() >= cutoff
+    ]
     stats = service.videos().list(part="statistics", id=",".join(ids)).execute() if ids else {"items": []}
     return {
         "channel": "youtube",
@@ -319,6 +423,38 @@ def _youtube_reach() -> dict[str, Any]:
             }
             for item in stats.get("items", [])
         ],
+    }
+
+
+def _recent_meta_posts() -> list[tuple[str, str]]:
+    path = Path(".memory/vedikamemory.md")
+    if not path.is_file():
+        return []
+    cutoff = datetime.now(timezone.utc).timestamp() - 24 * 60 * 60
+    posts: list[tuple[str, str]] = []
+    pattern = re.compile(r"<!-- published:(instagram|facebook):([^:]+):([^>]+) -->")
+    for channel, post_id, timestamp in pattern.findall(path.read_text(encoding="utf-8")):
+        published = datetime.fromisoformat(timestamp)
+        if published.timestamp() >= cutoff:
+            posts.append((channel, post_id))
+    return posts
+
+
+def _meta_post_reach(channel: str, post_id: str) -> dict[str, Any]:
+    metrics = "reach,likes,comments,saved,shares" if channel == "instagram" else "post_impressions,post_engaged_users"
+    response = requests.get(
+        f"{GRAPH_ROOT}/{post_id}/insights",
+        params={"metric": metrics, "access_token": _env("META_ACCESS_TOKEN")},
+        timeout=(10, 45),
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if "error" in payload:
+        raise RuntimeError(f"Meta reach API error code {payload['error'].get('code', 'unknown')}.")
+    return {
+        "channel": channel,
+        "post_id": post_id,
+        "insights": payload.get("data", []),
     }
 
 
@@ -336,15 +472,8 @@ def watch_reach(output_path: str = "output/reach_metrics.json") -> dict[str, Any
     results: list[dict[str, Any]] = []
     failures: list[str] = []
     tasks = [("youtube", _youtube_reach)]
-    if os.getenv("FB_PAGE_ID"):
-        tasks.append(("facebook", lambda: _meta_reach("facebook", _env("FB_PAGE_ID"), "page_impressions,page_engaged_users")))
-    for label, variable in (
-        ("instagram_main", "IG_PAGE_1_ID"),
-        ("instagram_second_niche", "IG_PAGE_2_ID"),
-        ("instagram_product_store", "IG_PRODUCT_PAGE_ID"),
-    ):
-        if os.getenv(variable):
-            tasks.append((label, lambda label=label, variable=variable: _meta_reach(label, _env(variable), "reach,profile_views")))
+    for label, post_id in _recent_meta_posts():
+        tasks.append((f"{label}:{post_id}", lambda label=label, post_id=post_id: _meta_post_reach(label, post_id)))
     for label, action in tasks:
         try:
             results.append(action())
@@ -357,6 +486,14 @@ def watch_reach(output_path: str = "output/reach_metrics.json") -> dict[str, Any
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    memory_path = Path(".memory/vedikamemory.md")
+    if memory_path.is_file():
+        with memory_path.open("a", encoding="utf-8") as memory:
+            for channel_result in results:
+                memory.write(
+                    f"\n- Reach snapshot {result['timestamp']}: "
+                    f"`{json.dumps(channel_result, ensure_ascii=True, separators=(',', ':'))}`\n"
+                )
     if failures:
         raise RuntimeError("Reach snapshots incomplete: " + ", ".join(failures))
     print(f"Reach metrics saved to {path}")

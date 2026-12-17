@@ -1,115 +1,109 @@
 # Indus Autopilot Engine
 
-GitHub Actions-based content planning, simple vertical-video generation, opt-in
-YouTube/Meta publishing, reach snapshots, and an allow-listed Telegram voice report.
-The repository contains no credentials. Runtime credentials must be added as GitHub
-Actions encrypted secrets; never add a `.env` file or credential JSON to Git.
+GitHub Actions automation for short-form English video generation, YouTube/Meta publishing,
+reach tracking, private memory synchronization, and allow-listed Vedika Telegram reports.
+Never commit API keys, OAuth JSON, tokens, or local environment files.
 
-## What runs
+## Scheduled runs
 
-- `autopilot-content.yml` runs at 07:00 and 17:00 IST and can be dispatched with an optional
-  first YouTube topic. It generates six videos: two each for YouTube, Instagram, and Facebook.
-- `autopilot-publish.yml` runs at 09:00 and 19:30 IST. It generates the six variants, optionally
-  publishes to YouTube/Facebook/Instagram, and captures available reach metrics.
-  Publishing is **off by default**. Set the Actions variable `PUBLISH_ENABLED` to `true`, or
-  dispatch the workflow and explicitly select `publish: true`.
-- `vedika-call.yml` sends a short Telegram voice report daily at 21:00 IST or on manual
-  dispatch, to the numeric Telegram IDs in `TELEGRAM_ALLOWED_USERS`. DND hours are configurable
-  through `VEDIKA_DND_START_HOUR` / `VEDIKA_DND_END_HOUR` environment values (defaults 22:00–08:00
-  IST). The GitHub Actions runner sends voice notes, not telephone or Telegram group calls.
-- `src/llm_router.py` rotates across configured Groq, Gemini, and GitHub Models keys; image
-  inference rotates across configured Hugging Face tokens and model endpoints. All values are
-  read from environment variables only.
+| Workflow | Schedule (IST) | Work |
+|---|---:|---|
+| `autopilot-morning.yml` | 07:00 | Generate one video per platform, publish, and update private memory |
+| `autopilot-evening.yml` | 17:00 | Generate/publish one video per platform, fetch recent reach, and update memory |
+| `vedika-report.yml` | 20:00 | Send an allow-listed Hinglish AI voice update and append a run note |
 
-These workflows use GitHub-hosted Ubuntu runners and public actions. GitHub's pricing, fair-use,
-runtime, rate-limit, and third-party API policies apply; "free unlimited compute" is not a
-guarantee. Setup shallow-clones seven supporting repositories and installs Python integrations
-from PyPI.
+Each workflow also supports **Actions → Run workflow**. The first two workflows publish on
+every scheduled or manual run once their credentials are valid. YouTube defaults to public
+visibility; set `YT_PRIVACY_STATUS` in the publisher step only if a different mode is desired.
 
-## Setup
+GitHub-hosted runners and external APIs have quotas, rate limits, and terms; free/unlimited
+execution cannot be guaranteed.
 
-1. In **Settings → Secrets and variables → Actions → Secrets**, add the secrets below.
-   Values belong only in the GitHub secret store, not in this repository.
-2. Set `PUBLISH_ENABLED` to `true` only after verifying YouTube and Meta account permissions.
-   YouTube uploads default to public visibility (`YT_PRIVACY_STATUS` can override this). For
-   Instagram, configure the rclone Actions secret and variables below; the workflow uploads both
-   Instagram MP4s and derives their public URLs.
-3. Private memory synchronization: add `GH_PAT_1` with repository creation and private-repository
-   read/write scope, then set `MEMORY_SYNC_ENABLED=true`. On the first pull, the script creates
-   `indus-memory-vault` privately via the GitHub REST API only if it does not exist, initializes
-   `skill.md`, `vedikapersona.md`, and `vedikamemory.md`, and never overwrites existing files.
-4. To install locally on Ubuntu 24.04, run `bash scripts/setup_tools.sh`. In Actions, this clones
-   seven Git repositories in shallow mode, installs `requirements.txt` in an ignored virtual
-   environment, and verifies imports. Use `bash scripts/setup_tools.sh --python-only` for jobs
-   that do not need those repository checkouts.
-5. Run `pipx install pre-commit && pre-commit install` to install the configured local
-   pre-commit hook. You can also run `bash scripts/secret_scan.sh` for the whole worktree or
-   `bash scripts/secret_scan.sh --staged` for staged content.
+## Actions secrets
 
-### GitHub Actions secrets
+Set these under **Settings → Secrets and variables → Actions → Secrets**. For LLM generation,
+configure at least one provider key pool (Groq, Gemini, FreeLLM, or GitHub Models):
 
-| Purpose | Secret names |
-|---|---|
-| Groq | `GROQ_API_KEY_1`, `GROQ_API_KEY_2`, `GROQ_API_KEY_3` |
-| Gemini | `GEMINI_API_KEY_1`, `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3` |
-| GitHub Models and private memory | `GH_PAT_1`, `GH_PAT_2` |
-| FreeLLM text fallback | `FREELLM_API_KEY` |
-| Hugging Face inference | `HF_TOKEN_1`, `HF_TOKEN_2` |
-| Telegram voice reports | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS` |
-| YouTube | `YT_CLIENT_SECRET_JSON`, `YT_TOKEN_JSON` |
-| Facebook and Instagram | `META_ACCESS_TOKEN`, `FB_PAGE_ID`, `IG_PAGE_1_ID`, `IG_PAGE_2_ID`, `IG_PRODUCT_PAGE_ID` |
-| Public media storage | `RCLONE_CONFIG_DATA` |
+```text
+GROQ_API_KEY_1
+GROQ_API_KEY_2
+GROQ_API_KEY_3
+GEMINI_API_KEY_1
+GEMINI_API_KEY_2
+GEMINI_API_KEY_3
+FREELLM_API_KEY
+GH_PAT_1
+GH_PAT_2
+HF_TOKEN_1
+TELEGRAM_BOT_TOKEN
+TELEGRAM_ALLOWED_USERS
+YT_CLIENT_SECRET_JSON
+YT_TOKEN_JSON
+META_ACCESS_TOKEN
+FB_PAGE_ID
+IG_PAGE_1_ID
+RCLONE_CONFIG_DATA
+RCLONE_REMOTE_PATH
+RCLONE_PUBLIC_BASE_URL
+```
 
-Set these Actions **variables** (not secrets):
+`GH_PAT_1` needs permission to create a private repository and read/write it. The first workflow
+run creates `indus-memory-vault` if it is missing, initializes only missing Markdown files, and
+pulls/pushes memory. `GH_PAT_2`, `HF_TOKEN_1`, and additional provider keys are optional fallbacks.
+Telegram values are only needed for `vedika-report.yml`.
 
-| Variable | Purpose |
-|---|---|
-| `RCLONE_REMOTE_PATH` | rclone destination root, for example `remote:public-content` |
-| `RCLONE_PUBLIC_BASE_URL` | HTTPS base URL that publicly serves that same remote folder |
-| `YT2_TOPIC` | Optional second YouTube historical-story topic |
-| `IG_TOPIC_1`, `IG_TOPIC_2` | Optional Instagram story topics |
-| `FB_TOPIC_1`, `FB_TOPIC_2` | Optional Facebook story topics |
-| `PUBLISH_ENABLED` | Set to `true` to enable scheduled auto-publishing; otherwise publishing stays off |
+The Rclone values are required for Instagram publishing. `RCLONE_REMOTE_PATH` and
+`RCLONE_PUBLIC_BASE_URL` are configuration values, not sensitive credentials, but can be stored
+as Actions secrets to keep all workflow inputs together. A public R2 bucket/domain must already
+be enabled, and `RCLONE_CONFIG_DATA` must contain Rclone's S3-compatible access key/secret.
+`CF_API_TOKEN` alone is not an Rclone S3 credential. This one-time provider setup cannot be
+inferred from the other secrets.
 
-`RCLONE_CONFIG_DATA` must be the raw contents of an rclone config file, stored only as an
-encrypted Actions secret. Configure the remote for public read access and ensure its
-`RCLONE_PUBLIC_BASE_URL` maps to the exact `RCLONE_REMOTE_PATH`.
+`CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_D1_DATABASE_ID`, `SUPABASE_URL`, and `SUPABASE_KEY` are
+accepted in the workflow environment but not currently used by this implementation.
 
-`TELEGRAM_ALLOWED_USERS` is a comma-separated list of numeric Telegram user IDs. The three
-Instagram IDs must be Instagram professional-account IDs supported by the configured Meta app.
-Instagram publishing requires a publicly reachable video URL. YouTube unattended upload needs a
-refresh token in `YT_TOKEN_JSON`; its OAuth consent/scopes and Meta permissions must be configured
-outside this repository.
+Optional topic variables:
 
-## Channels and current boundaries
+```text
+YT_MORNING_TOPIC
+IG_MORNING_TOPIC
+FB_MORNING_TOPIC
+YT_EVENING_TOPIC
+IG_EVENING_TOPIC
+FB_EVENING_TOPIC
+COMPETITOR_URL
+```
 
-The publisher supports two YouTube uploads, two Instagram Reels on the configured Instagram
-professional account, and two Facebook Reels on the configured Page. Instagram media is uploaded
-to configured public storage first. Reach snapshots are best-effort and depend on account/API
-permissions.
+## Runtime design and current boundaries
 
-**Current implementation boundary:** the six variants currently use the shared static-card video
-factory with optional AI backgrounds. Blender templates exist but are not yet invoked by the video
-factory; audio-first scene timing, animated Roblox/2.5D scenes, Stickman-Studio/OpenMotion rendering,
-and per-post 24-hour Meta insights are not implemented. Those integrations need further work before
-claiming the full visual/audio/reach specification is satisfied. Postiz, Hermes, OmniRoute, and
-related checkouts are supporting references; they are not orchestrated in the runtime path.
+- `scripts/setup_tools.sh` installs `uv`, Ubuntu media tools, Python dependencies, and shallow
+  checkouts of helper/reference repositories. It excludes NeonClipping and browser-use.
+- `scripts/secret_scan.sh` scans tracked and untracked non-ignored files before each workflow.
+- `scripts/sync_memory.sh` creates/pulls the private vault, preserves existing Markdown content,
+  and commits updated memory at workflow exit.
+- `src/llm_router.py` rotates configured Groq, Gemini, FreeLLM, GitHub Models, and Hugging Face
+  credentials without logging values.
+- `src/seo_planner.py` uses Google Trends and saved reach metrics as planning context; public
+  page extraction is plain HTTP and does not launch a browser.
+- `src/video_factory.py` synthesizes narration per sentence, measures each audio segment, uses
+  Blender-generated YouTube/Instagram scene images and a stick-figure Facebook scene, applies a
+  slow pan/zoom, and overlays centered ASS captions before encoding 9:16 MP4.
+- `src/publisher.py` uploads one video to each platform, records published IDs, and requests
+  recent YouTube/Meta metrics. Actual publishing depends on channel ownership, OAuth scopes,
+  Meta app review/permissions, API availability, and media hosting.
+- `vedika/voice_call.py` sends an AI-labeled report only to numeric allow-listed Telegram users.
+  It does not place calls or use corporate impersonation. Time is based on Asia/Kolkata; weather
+  is not asserted unless separately verified.
 
-The Telegram workflow uses Edge TTS, then Hugging Face inference, then Kokoro-ONNX as speech
-fallbacks; Kokoro weights download only when both network TTS paths fail. It sends allow-listed
-voice notes and does not place or join calls. PyTgCalls/Pipecat are installed but not part of that
-runtime path. Private-memory sync initializes missing files, records generated topics and the
-next-topic queue, and stores the latest reach report. It does not infer personal facts or
-automatically train a model from engagement.
-
-Vedika is an original AI persona: warm, responsible, and lightly playful. The voice workflow is
-transparent, allow-listed, and does not pretend to be a real employee or use the corporate-cover
-script from the source brief. It does not place or join calls. The persona guide is in
-[`vedika/SOUL.md`](./vedika/SOUL.md).
+The supporting Hermes, OmniRoute, Stickman-Studio, OpenMotion, Polotno, FFmpeg-skill, and Postiz
+repositories are cloned as supporting tools/reference checkouts; their independent apps are not
+silently treated as stable libraries. The current Facebook visual is a generated stick-figure
+scene, not a renderer driven by Stickman-Studio/OpenMotion.
 
 ## Local checks
 
 ```bash
 bash scripts/secret_scan.sh
-python -m compileall -q src vedika
+python -m compileall -q src vedika scripts tests
+python -m unittest discover -s tests -q
 ```

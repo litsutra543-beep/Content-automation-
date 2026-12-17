@@ -6,6 +6,12 @@ TOOLS_DIR="${TOOLS_DIR:-$ROOT/tools}"
 VENV_DIR="${VENV_DIR:-$TOOLS_DIR/.venv}"
 SKIP_REPOSITORIES="${1:-}"
 
+if ! command -v uv >/dev/null 2>&1; then
+  curl --fail --silent --show-error --location https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+command -v uv >/dev/null
+
 if [[ "$(id -u)" -eq 0 ]]; then
   apt-get update
   apt-get install -y --no-install-recommends ffmpeg git rclone blender python3-venv python3-pip curl
@@ -14,11 +20,6 @@ else
   sudo -A apt-get install -y --no-install-recommends ffmpeg git rclone blender python3-venv python3-pip curl
 fi
 
-if ! command -v uv >/dev/null 2>&1; then
-  curl --fail --silent --show-error --location https://astral.sh/uv/install.sh | sh
-  export PATH="$HOME/.local/bin:$PATH"
-fi
-command -v uv >/dev/null
 uv venv "$VENV_DIR"
 uv pip install --python "$VENV_DIR/bin/python" -r "$ROOT/requirements.txt"
 

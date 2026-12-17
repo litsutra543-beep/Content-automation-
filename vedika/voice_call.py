@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import random
@@ -120,8 +121,29 @@ def report_text(message: str | None = None) -> str:
     update = message or (
         "आज का एआई प्रोजेक्ट अपडेट है। प्रकाशित करने से पहले ड्राफ्ट और अकाउंट सेटिंग्स देख लेना।"
     )
-    concise_update = " ".join(update.split()[:24])
-    return f"{greeting}. अभी भारत में समय {now:%I:%M %p} है। {concise_update} बस, अपडेट समाप्त।"
+    reach_path = Path(".memory/reach_metrics.json")
+    if not message and reach_path.is_file():
+        report = json.loads(reach_path.read_text(encoding="utf-8"))
+        summaries: list[str] = []
+        for channel in report.get("channels", []):
+            if not isinstance(channel, dict):
+                continue
+            name = channel.get("channel", "platform")
+            videos = channel.get("recent_videos")
+            if isinstance(videos, list) and videos:
+                views = sum(int(video.get("views", 0)) for video in videos if isinstance(video, dict))
+                likes = sum(int(video.get("likes", 0)) for video in videos if isinstance(video, dict))
+                summaries.append(f"{name}: {views} views, {likes} likes")
+            elif channel.get("post_id"):
+                summaries.append(f"{name}: reach report saved")
+        if summaries:
+            update = "Kal ke reach numbers: " + "; ".join(summaries[:3]) + "."
+    concise_update = " ".join(update.split()[:30])
+    return (
+        f"{greeting}. अभी भारत में समय {now:%I:%M %p} है। {concise_update}. "
+        "यह एक AI-generated project report है। समय और metrics उपलब्ध records पर आधारित हैं। "
+        "अगला कदम तय करना हो तो जब सुविधाजनक हो बताइए।"
+    )
 
 
 def _quiet_hours(now: datetime) -> bool:

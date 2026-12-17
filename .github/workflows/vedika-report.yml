@@ -1,0 +1,83 @@
+name: Vedika daily Telegram report
+
+on:
+  schedule:
+    - cron: "30 14 * * *"
+  workflow_dispatch:
+    inputs:
+      message:
+        description: Optional short, factual report in Hinglish
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indus-autopilot-memory
+  cancel-in-progress: false
+
+jobs:
+  vedika-report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Scan tracked and untracked files for credentials
+        run: bash scripts/secret_scan.sh
+      - name: Install voice runtime
+        run: bash scripts/setup_tools.sh --python-only
+      - name: Pull or create private memory vault
+        env:
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+          GH_PAT_2: ${{ secrets.GH_PAT_2 }}
+        run: bash scripts/sync_memory.sh pull
+      - name: Send Vedika's allow-listed AI voice report
+        env:
+          VEDIKA_MESSAGE: ${{ inputs.message }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
+          HF_TOKEN_1: ${{ secrets.HF_TOKEN_1 }}
+          GROQ_API_KEY_1: ${{ secrets.GROQ_API_KEY_1 }}
+          GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
+          GROQ_API_KEY_3: ${{ secrets.GROQ_API_KEY_3 }}
+          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          FREELLM_API_KEY: ${{ secrets.FREELLM_API_KEY }}
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+          GH_PAT_2: ${{ secrets.GH_PAT_2 }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          YT_CLIENT_SECRET_JSON: ${{ secrets.YT_CLIENT_SECRET_JSON }}
+          YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          IG_PAGE_1_ID: ${{ secrets.IG_PAGE_1_ID }}
+        run: python -m vedika.voice_call --on-demand
+      - name: Save Vedika report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vedika-report-${{ github.run_id }}
+          path: output/vedika-report.ogg
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Record report run and push private memory
+        if: always()
+        env:
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+          GH_PAT_2: ${{ secrets.GH_PAT_2 }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          if [[ -f .memory/vedikamemory.md ]]; then
+            printf '\n- Vedika voice-report workflow run `%s` completed.\n' "$GITHUB_RUN_ID" >> .memory/vedikamemory.md
+          fi
+          bash scripts/sync_memory.sh push

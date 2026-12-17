@@ -1,0 +1,128 @@
+name: Indus Autopilot — morning batch
+
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: Optional English YouTube topic
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indus-autopilot-memory
+  cancel-in-progress: false
+
+jobs:
+  morning-batch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Scan tracked and untracked files for credentials
+        run: bash scripts/secret_scan.sh
+      - name: Install runtime, media tools, and integrations
+        run: bash scripts/setup_tools.sh
+      - name: Pull or create private memory vault
+        env:
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+          GH_PAT_2: ${{ secrets.GH_PAT_2 }}
+        run: bash scripts/sync_memory.sh pull
+      - name: Generate narrated English YouTube, Instagram, and Facebook videos
+        env:
+          CONTENT_BATCH: morning
+          TOPIC: ${{ inputs.topic }}
+          COMPETITOR_URL: ${{ vars.COMPETITOR_URL }}
+          YT_MORNING_TOPIC: ${{ vars.YT_MORNING_TOPIC }}
+          IG_MORNING_TOPIC: ${{ vars.IG_MORNING_TOPIC }}
+          FB_MORNING_TOPIC: ${{ vars.FB_MORNING_TOPIC }}
+          GROQ_API_KEY_1: ${{ secrets.GROQ_API_KEY_1 }}
+          GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
+          GROQ_API_KEY_3: ${{ secrets.GROQ_API_KEY_3 }}
+          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          FREELLM_API_KEY: ${{ secrets.FREELLM_API_KEY }}
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+          GH_PAT_2: ${{ secrets.GH_PAT_2 }}
+          HF_TOKEN_1: ${{ secrets.HF_TOKEN_1 }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: bash scripts/generate_content.sh
+      - name: Upload Instagram media to public storage
+        id: media
+        env:
+          RCLONE_CONFIG_DATA: ${{ secrets.RCLONE_CONFIG_DATA }}
+          RCLONE_REMOTE_PATH: ${{ secrets.RCLONE_REMOTE_PATH }}
+          RCLONE_PUBLIC_BASE_URL: ${{ secrets.RCLONE_PUBLIC_BASE_URL }}
+        run: |
+          run_path="runs/${GITHUB_RUN_ID}"
+          bash scripts/upload_public_media.sh output/instagram/content.mp4 instagram_url "$run_path/instagram.mp4"
+      - name: Publish this batch to all three accounts
+        env:
+          PUBLISH_ENABLED: "true"
+          VIDEO_PATH_YOUTUBE: output/youtube/content.mp4
+          VIDEO_PATH_INSTAGRAM: output/instagram/content.mp4
+          VIDEO_PATH_FACEBOOK: output/facebook/content.mp4
+          CONTENT_METADATA_YOUTUBE: output/youtube/plan.json
+          CONTENT_METADATA_INSTAGRAM: output/instagram/plan.json
+          CONTENT_METADATA_FACEBOOK: output/facebook/plan.json
+          VIDEO_PUBLIC_URL_INSTAGRAM: ${{ steps.media.outputs.instagram_url }}
+          YT_CLIENT_SECRET_JSON: ${{ secrets.YT_CLIENT_SECRET_JSON }}
+          YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          IG_PAGE_1_ID: ${{ secrets.IG_PAGE_1_ID }}
+          IG_PAGE_2_ID: ${{ secrets.IG_PAGE_2_ID }}
+          IG_PRODUCT_PAGE_ID: ${{ secrets.IG_PRODUCT_PAGE_ID }}
+          GROQ_API_KEY_1: ${{ secrets.GROQ_API_KEY_1 }}
+          GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
+          GROQ_API_KEY_3: ${{ secrets.GROQ_API_KEY_3 }}
+          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          FREELLM_API_KEY: ${{ secrets.FREELLM_API_KEY }}
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+          GH_PAT_2: ${{ secrets.GH_PAT_2 }}
+          HF_TOKEN_1: ${{ secrets.HF_TOKEN_1 }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_D1_DATABASE_ID: ${{ secrets.CF_D1_DATABASE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALLOWED_USERS: ${{ secrets.TELEGRAM_ALLOWED_USERS }}
+        run: python -m src.publisher publish
+      - name: Save generated videos and plan
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: indus-morning-${{ github.run_id }}
+          path: output/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Update persistent topic memory
+        if: always()
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          if [[ -f output/youtube/plan.json ]]; then
+            python scripts/update_memory.py --plan output/youtube/plan.json
+          fi
+      - name: Push updated private memory
+        if: always()
+        env:
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+          GH_PAT_2: ${{ secrets.GH_PAT_2 }}
+        run: bash scripts/sync_memory.sh push
