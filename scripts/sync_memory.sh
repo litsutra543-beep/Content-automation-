@@ -20,18 +20,21 @@ case "$ACTION" in
     ;;
 esac
 
-api_get() {
-  curl --fail --silent --show-error \
+ensure_memory_repo() {
+  local repo_url="https://api.github.com/repos/${MEMORY_REPO}"
+  local status
+  status="$(curl --silent --show-error \
+    -o /dev/null -w '%{http_code}' \
     -H "Authorization: Bearer ${GH_PAT_1}" \
     -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" \
-    "$@"
-}
-
-ensure_memory_repo() {
-  local repo_url="https://api.github.com/repos/${MEMORY_REPO}"
-  if api_get "$repo_url" >/dev/null 2>&1; then
+    "$repo_url")"
+  if [[ "$status" == "200" ]]; then
     return
+  fi
+  if [[ "$status" != "404" ]]; then
+    printf 'Could not verify memory repository (GitHub HTTP %s).\n' "$status" >&2
+    return 1
   fi
   curl --fail --silent --show-error \
     -X POST "https://api.github.com/user/repos" \
@@ -39,7 +42,7 @@ ensure_memory_repo() {
     -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" \
     -H "Content-Type: application/json" \
-    -d '{"name":"indus-memory-vault","private":true,"auto_init":false,"description":"Private persistent memory for Indus Autopilot Engine"}' \
+    -d '{"name":"indus-memory-vault","private":true,"auto_init":true,"description":"Private persistent memory for Indus Autopilot Engine"}' \
     >/dev/null
 }
 
@@ -109,5 +112,5 @@ fi
 git -C "$MEMORY_DIR" -c user.name="Autopilot Memory Sync" \
   -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
   commit -m "Update autopilot memory"
-git -C "$MEMORY_DIR" push
+git -C "$MEMORY_DIR" push --set-upstream origin HEAD
 printf 'Private memory updates pushed.\n'

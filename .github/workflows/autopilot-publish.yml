@@ -41,7 +41,7 @@ jobs:
         env:
           GH_PAT_1: ${{ secrets.GH_PAT_1 }}
         run: bash scripts/sync_memory.sh pull
-      - name: Generate distinct channel content and product
+      - name: Generate six English channel videos
         env:
           YT2_TOPIC: ${{ vars.YT2_TOPIC }}
           IG_TOPIC_1: ${{ vars.IG_TOPIC_1 }}

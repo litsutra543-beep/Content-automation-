@@ -56,11 +56,14 @@ def _publish_youtube(video_path: Path, metadata: dict[str, Any]) -> dict[str, An
     from googleapiclient.http import MediaFileUpload
 
     service = _youtube_service()
+    description = str(metadata["description"])[:4880]
+    if "#Shorts" not in description:
+        description = f"{description}\n\n#Shorts"
     body = {
         "snippet": {
             "title": str(metadata["title"])[:100],
-            "description": str(metadata["description"])[:5000],
-            "tags": [str(tag)[:100] for tag in metadata.get("tags", [])[:25]],
+            "description": description,
+            "tags": [str(tag)[:100] for tag in metadata.get("tags", [])[:24]] + ["Shorts"],
             "categoryId": "27",
         },
         "status": {
@@ -309,7 +312,11 @@ def _youtube_reach() -> dict[str, Any]:
     return {
         "channel": "youtube",
         "recent_videos": [
-            {"video_id": item["id"], "views": int(item.get("statistics", {}).get("viewCount", 0))}
+            {
+                "video_id": item["id"],
+                "views": int(item.get("statistics", {}).get("viewCount", 0)),
+                "likes": int(item.get("statistics", {}).get("likeCount", 0)),
+            }
             for item in stats.get("items", [])
         ],
     }

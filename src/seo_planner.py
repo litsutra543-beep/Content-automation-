@@ -68,7 +68,8 @@ def research_page(url: str) -> str:
 def plan(topic: str | None = None, audience: str = "Indian small-business owners") -> dict[str, Any]:
     selected_topic = topic or trend_topics()[0]
     prompt = (
-        "Create original, factual short-form video metadata. Do not invent statistics or claims. "
+        "Create original, factual short-form video metadata entirely in English. "
+        "Do not invent statistics or claims. "
         "Return only valid JSON with keys title, description, tags (array of 8 strings), "
         "hook, script, next_topics (array of 3 strings). Keep title under 70 characters and "
         "script suitable for a 15-30 second vertical video.\n"

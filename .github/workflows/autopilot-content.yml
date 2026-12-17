@@ -37,11 +37,14 @@ jobs:
         env:
           GH_PAT_1: ${{ secrets.GH_PAT_1 }}
         run: bash scripts/sync_memory.sh pull
-      - name: Generate three distinct channel variants and digital product
+      - name: Generate six English channel videos
         env:
           TOPIC: ${{ inputs.topic }}
-          IG2_TOPIC: ${{ vars.IG2_TOPIC }}
-          IG_PRODUCT_TOPIC: ${{ vars.IG_PRODUCT_TOPIC }}
+          YT2_TOPIC: ${{ vars.YT2_TOPIC }}
+          IG_TOPIC_1: ${{ vars.IG_TOPIC_1 }}
+          IG_TOPIC_2: ${{ vars.IG_TOPIC_2 }}
+          FB_TOPIC_1: ${{ vars.FB_TOPIC_1 }}
+          FB_TOPIC_2: ${{ vars.FB_TOPIC_2 }}
           GROQ_API_KEY_1: ${{ secrets.GROQ_API_KEY_1 }}
           GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
           GROQ_API_KEY_3: ${{ secrets.GROQ_API_KEY_3 }}

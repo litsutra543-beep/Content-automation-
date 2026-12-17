@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -216,6 +217,41 @@ class PipelineGuardTests(unittest.TestCase):
             [(account, page_id) for account, page_id, _ in instagram_calls],
             [("instagram_first", "ig-id"), ("instagram_second", "ig-id")],
         )
+
+    def test_media_upload_accepts_instagram_workflow_outputs(self):
+        script = Path(__file__).parents[1] / "scripts" / "upload_public_media.sh"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            fake_rclone = fake_bin / "rclone"
+            fake_rclone.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_rclone.chmod(0o755)
+            media = root / "content.mp4"
+            media.write_bytes(b"mp4")
+            output_file = root / "github-output"
+            environment = {
+                **os.environ,
+                "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+                "RCLONE_CONFIG_DATA": "[r2]\ntype = s3\n",
+                "RCLONE_REMOTE_PATH": "r2:bucket",
+                "RCLONE_PUBLIC_BASE_URL": "https://cdn.example",
+                "GITHUB_OUTPUT": str(output_file),
+            }
+            for output_name, url in (
+                ("instagram_first_url", "https://cdn.example/runs/test/first.mp4"),
+                ("instagram_second_url", "https://cdn.example/runs/test/second.mp4"),
+            ):
+                relative_path = url.removeprefix("https://cdn.example/")
+                result = subprocess.run(
+                    ["bash", str(script), str(media), output_name, relative_path],
+                    env=environment,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"{output_name}={url}", output_file.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
