@@ -157,6 +157,66 @@ class PipelineGuardTests(unittest.TestCase):
             queue = json.loads((memory / "next_topics.json").read_text(encoding="utf-8"))
             self.assertEqual(queue["topics"], ["Next topic"])
 
+    def test_publisher_maps_six_daily_account_variants(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            variants = (
+                "youtube_first", "youtube_second", "instagram_first",
+                "instagram_second", "facebook_first", "facebook_second",
+            )
+            environment = {
+                "PUBLISH_ENABLED": "true",
+                "YT_CLIENT_SECRET_JSON": "{}",
+                "YT_TOKEN_JSON": "{}",
+                "META_ACCESS_TOKEN": "test-token",
+                "FB_PAGE_ID": "fb-id",
+                "IG_PAGE_1_ID": "ig-id",
+                "VIDEO_PUBLIC_URL_INSTAGRAM_FIRST": "https://cdn.example/ig1.mp4",
+                "VIDEO_PUBLIC_URL_INSTAGRAM_SECOND": "https://cdn.example/ig2.mp4",
+            }
+            for variant in variants:
+                video = root / variant / "content.mp4"
+                video.parent.mkdir(parents=True)
+                video.write_bytes(b"mp4")
+                (video.parent / "plan.json").write_text(
+                    json.dumps({"title": variant, "description": variant, "tags": []}),
+                    encoding="utf-8",
+                )
+                environment[f"VIDEO_PATH_{variant.upper()}"] = str(video)
+                environment[f"CONTENT_METADATA_{variant.upper()}"] = str(video.parent / "plan.json")
+
+            youtube_calls = []
+            facebook_calls = []
+            instagram_calls = []
+            with (
+                patch.dict(os.environ, environment, clear=True),
+                patch.object(
+                    publisher,
+                    "_publish_youtube",
+                    side_effect=lambda path, metadata: youtube_calls.append((path, metadata)) or {"status": "published"},
+                ),
+                patch.object(
+                    publisher,
+                    "_publish_facebook_reel",
+                    side_effect=lambda path, metadata: facebook_calls.append((path, metadata)) or {"status": "published"},
+                ),
+                patch.object(
+                    publisher,
+                    "_publish_instagram",
+                    side_effect=lambda account, page_id, caption, url:
+                    instagram_calls.append((account, page_id, url)) or {"status": "published"},
+                ),
+            ):
+                result = publisher.publish()
+
+        self.assertEqual(len(result), 6)
+        self.assertEqual(len(youtube_calls), 2)
+        self.assertEqual(len(facebook_calls), 2)
+        self.assertEqual(
+            [(account, page_id) for account, page_id, _ in instagram_calls],
+            [("instagram_first", "ig-id"), ("instagram_second", "ig-id")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

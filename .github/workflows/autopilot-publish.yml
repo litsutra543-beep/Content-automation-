@@ -2,7 +2,8 @@ name: Autopilot publish and reach
 
 on:
   schedule:
-    - cron: "30 4 * * *"
+    - cron: "30 3 * * *"
+    - cron: "30 14 * * *"
   workflow_dispatch:
     inputs:
       publish:
@@ -42,14 +43,18 @@ jobs:
         run: bash scripts/sync_memory.sh pull
       - name: Generate distinct channel content and product
         env:
-          IG2_TOPIC: ${{ vars.IG2_TOPIC }}
-          IG_PRODUCT_TOPIC: ${{ vars.IG_PRODUCT_TOPIC }}
+          YT2_TOPIC: ${{ vars.YT2_TOPIC }}
+          IG_TOPIC_1: ${{ vars.IG_TOPIC_1 }}
+          IG_TOPIC_2: ${{ vars.IG_TOPIC_2 }}
+          FB_TOPIC_1: ${{ vars.FB_TOPIC_1 }}
+          FB_TOPIC_2: ${{ vars.FB_TOPIC_2 }}
           GROQ_API_KEY_1: ${{ secrets.GROQ_API_KEY_1 }}
           GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
           GROQ_API_KEY_3: ${{ secrets.GROQ_API_KEY_3 }}
           GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          FREELLM_API_KEY: ${{ secrets.FREELLM_API_KEY }}
           GH_PAT_1: ${{ secrets.GH_PAT_1 }}
           GH_PAT_2: ${{ secrets.GH_PAT_2 }}
           HF_TOKEN_1: ${{ secrets.HF_TOKEN_1 }}
@@ -64,22 +69,26 @@ jobs:
           RCLONE_PUBLIC_BASE_URL: ${{ vars.RCLONE_PUBLIC_BASE_URL }}
         run: |
           run_path="runs/${GITHUB_RUN_ID}"
-          bash scripts/upload_public_media.sh output/main/content.mp4 main_url "$run_path/main.mp4"
-          bash scripts/upload_public_media.sh output/second_niche/content.mp4 second_url "$run_path/second.mp4"
-          bash scripts/upload_public_media.sh output/product_store/content.mp4 product_url "$run_path/product.mp4"
+          bash scripts/upload_public_media.sh output/instagram_first/content.mp4 instagram_first_url "$run_path/instagram-first.mp4"
+          bash scripts/upload_public_media.sh output/instagram_second/content.mp4 instagram_second_url "$run_path/instagram-second.mp4"
       - name: Publish only when explicitly enabled
         env:
           PUBLISH_ENABLED: ${{ vars.PUBLISH_ENABLED }}
           MANUAL_PUBLISH: ${{ inputs.publish }}
-          VIDEO_PUBLIC_URL_MAIN: ${{ steps.upload.outputs.main_url }}
-          VIDEO_PUBLIC_URL_SECOND: ${{ steps.upload.outputs.second_url }}
-          VIDEO_PUBLIC_URL_PRODUCT: ${{ steps.upload.outputs.product_url }}
-          VIDEO_PATH_MAIN: output/main/content.mp4
-          VIDEO_PATH_SECOND: output/second_niche/content.mp4
-          VIDEO_PATH_PRODUCT: output/product_store/content.mp4
-          CONTENT_METADATA_MAIN: output/main/plan.json
-          CONTENT_METADATA_SECOND: output/second_niche/plan.json
-          CONTENT_METADATA_PRODUCT: output/product_store/plan.json
+          VIDEO_PUBLIC_URL_INSTAGRAM_FIRST: ${{ steps.upload.outputs.instagram_first_url }}
+          VIDEO_PUBLIC_URL_INSTAGRAM_SECOND: ${{ steps.upload.outputs.instagram_second_url }}
+          VIDEO_PATH_YOUTUBE_FIRST: output/main/content.mp4
+          VIDEO_PATH_YOUTUBE_SECOND: output/youtube_second/content.mp4
+          VIDEO_PATH_INSTAGRAM_FIRST: output/instagram_first/content.mp4
+          VIDEO_PATH_INSTAGRAM_SECOND: output/instagram_second/content.mp4
+          VIDEO_PATH_FACEBOOK_FIRST: output/facebook_first/content.mp4
+          VIDEO_PATH_FACEBOOK_SECOND: output/facebook_second/content.mp4
+          CONTENT_METADATA_YOUTUBE_FIRST: output/main/plan.json
+          CONTENT_METADATA_YOUTUBE_SECOND: output/youtube_second/plan.json
+          CONTENT_METADATA_INSTAGRAM_FIRST: output/instagram_first/plan.json
+          CONTENT_METADATA_INSTAGRAM_SECOND: output/instagram_second/plan.json
+          CONTENT_METADATA_FACEBOOK_FIRST: output/facebook_first/plan.json
+          CONTENT_METADATA_FACEBOOK_SECOND: output/facebook_second/plan.json
           YT_CLIENT_SECRET_JSON: ${{ secrets.YT_CLIENT_SECRET_JSON }}
           YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
           META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
@@ -116,8 +125,8 @@ jobs:
       - name: Update private topic and reach memory
         if: ${{ always() && vars.MEMORY_SYNC_ENABLED == 'true' }}
         run: |
-          if [[ -f output/main/plan.json ]]; then
-            python scripts/update_memory.py --plan output/main/plan.json --reach output/reach_metrics.json
+          if [[ -f output/youtube_second/plan.json ]]; then
+            python scripts/update_memory.py --plan output/youtube_second/plan.json --reach output/reach_metrics.json
           elif [[ -f output/reach_metrics.json ]]; then
             python scripts/update_memory.py --reach output/reach_metrics.json
           fi

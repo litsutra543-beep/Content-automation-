@@ -31,6 +31,11 @@ jobs:
         run: bash scripts/secret_scan.sh
       - name: Install voice dependencies
         run: bash scripts/setup_tools.sh --python-only
+      - name: Load private memory
+        if: ${{ vars.MEMORY_SYNC_ENABLED == 'true' }}
+        env:
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+        run: bash scripts/sync_memory.sh pull
       - name: Send an allow-listed voice note
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -47,3 +52,8 @@ jobs:
           path: output/vedika-report.ogg
           if-no-files-found: ignore
           retention-days: 1
+      - name: Sync private memory
+        if: ${{ always() && vars.MEMORY_SYNC_ENABLED == 'true' }}
+        env:
+          GH_PAT_1: ${{ secrets.GH_PAT_1 }}
+        run: bash scripts/sync_memory.sh push

@@ -15,11 +15,17 @@ fi
 
 python -m src.video_factory "${main_args[@]}" --output-dir output/main
 python -m src.video_factory \
-  --topic "${IG2_TOPIC:-animated educational stories for Indian learners}" \
-  --output-dir output/second_niche
+  --topic "${YT2_TOPIC:-A famous true story of a clever historical scam}" \
+  --output-dir output/youtube_second
 python -m src.video_factory \
-  --topic "${IG_PRODUCT_TOPIC:-practical digital products for content creators}" \
-  --output-dir output/product_store
-python -m src.product_factory \
-  --plan output/product_store/plan.json \
-  --output-dir output/product_store/download
+  --topic "${IG_TOPIC_1:-A Roblox student exam POV story}" \
+  --output-dir output/instagram_first
+python -m src.video_factory \
+  --topic "${IG_TOPIC_2:-A broke versus rich Roblox friendship story}" \
+  --output-dir output/instagram_second
+python -m src.video_factory \
+  --topic "${FB_TOPIC_1:-A 48 Laws of Power lesson told with stickman diagrams}" \
+  --output-dir output/facebook_first
+python -m src.video_factory \
+  --topic "${FB_TOPIC_2:-A dark psychology rich people trick explained with stickman motion}" \
+  --output-dir output/facebook_second

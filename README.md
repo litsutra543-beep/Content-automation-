@@ -38,11 +38,10 @@ the blueprint's install column.
    variables described below; the publish workflow uploads the three generated MP4s and derives
    their public URLs. `RCLONE_PUBLIC_BASE_URL` must expose the same remote folder represented by
    `RCLONE_REMOTE_PATH`.
-3. Optional private memory synchronization: add `GH_PAT_1` with access to
-   `mrexplain54-sys/Build-your-own-x`, then set the Actions variable `MEMORY_SYNC_ENABLED=true`.
-   The token must have only the minimum private-repository permissions needed to read/push the
-   memory files. Missing `skill.md`, `vedikapersona.md`, and `vedikamemory.md` are initialized
-   without overwriting existing files.
+3. Private memory synchronization: add `GH_PAT_1` with repository creation and private-repository
+   read/write scope, then set `MEMORY_SYNC_ENABLED=true`. On the first pull, the script creates
+   `indus-memory-vault` privately via the GitHub REST API only if it does not exist, initializes
+   `skill.md`, `vedikapersona.md`, and `vedikamemory.md`, and never overwrites existing files.
 4. To install locally on Ubuntu 24.04, run `bash scripts/setup_tools.sh`. In Actions, this clones
    the eight Git repositories in shallow mode, installs `requirements.txt` in an ignored virtual
    environment, and verifies imports. Use `bash scripts/setup_tools.sh --python-only` for jobs

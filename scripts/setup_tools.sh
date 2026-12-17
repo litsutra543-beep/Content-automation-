@@ -8,21 +8,24 @@ SKIP_REPOSITORIES="${1:-}"
 
 if [[ "$(id -u)" -eq 0 ]]; then
   apt-get update
-  apt-get install -y --no-install-recommends ffmpeg git rclone python3-venv python3-pip
+  apt-get install -y --no-install-recommends ffmpeg git rclone blender python3-venv python3-pip curl
 else
   sudo -A apt-get update
-  sudo -A apt-get install -y --no-install-recommends ffmpeg git rclone python3-venv python3-pip
+  sudo -A apt-get install -y --no-install-recommends ffmpeg git rclone blender python3-venv python3-pip curl
 fi
 
-python3 -m venv "$VENV_DIR"
-"$VENV_DIR/bin/python" -m pip install --upgrade pip
-"$VENV_DIR/bin/python" -m pip install -r "$ROOT/requirements.txt"
+if ! command -v uv >/dev/null 2>&1; then
+  curl --fail --silent --show-error --location https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+command -v uv >/dev/null
+uv venv "$VENV_DIR"
+uv pip install --python "$VENV_DIR/bin/python" -r "$ROOT/requirements.txt"
 
 if [[ "$SKIP_REPOSITORIES" != "--python-only" ]]; then
   mkdir -p "$TOOLS_DIR"
   repositories=(
     "https://github.com/nexu-io/openmotion.git openmotion"
-    "https://github.com/iamajmeena/neonclipping.git neonclipping"
     "https://github.com/atharv01h/Stickman-Studio.git stickman-studio"
     "https://github.com/kajisho5/ffmpeg-skill.git ffmpeg-skill"
     "https://github.com/polotno-project/polotno-studio-app.git polotno"
@@ -69,7 +72,7 @@ for module in modules:
     print(f"import ok: {module}")
 PY
 
-for command in ffmpeg rclone git; do
+for command in ffmpeg rclone git blender; do
   command -v "$command" >/dev/null || {
     printf 'Required executable not found: %s\n' "$command" >&2
     exit 1

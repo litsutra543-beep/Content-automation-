@@ -25,6 +25,7 @@ output/
 artifacts/
 temp/
 tmp/
+blender/
 cache/
 __pycache__/
 *.py[cod]

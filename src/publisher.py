@@ -64,7 +64,7 @@ def _publish_youtube(video_path: Path, metadata: dict[str, Any]) -> dict[str, An
             "categoryId": "27",
         },
         "status": {
-            "privacyStatus": os.getenv("YT_PRIVACY_STATUS", "unlisted"),
+            "privacyStatus": os.getenv("YT_PRIVACY_STATUS", "public"),
             "selfDeclaredMadeForKids": False,
         },
     }
@@ -104,6 +104,50 @@ def _publish_facebook(video_path: Path, metadata: dict[str, Any]) -> dict[str, A
             files={"source": (video_path.name, video_file, "video/mp4")},
         )
     return {"channel": "facebook", "status": "published", "video_id": result.get("id")}
+
+
+def _publish_facebook_reel(video_path: Path, metadata: dict[str, Any]) -> dict[str, Any]:
+    """Three-phase Facebook Reels upload using the Graph and rupload APIs."""
+    token = _env("META_ACCESS_TOKEN")
+    page_id = _env("FB_PAGE_ID")
+    start = requests.post(
+        f"{GRAPH_ROOT}/{page_id}/video_reels",
+        params={
+            "access_token": token,
+            "upload_phase": "start",
+        },
+        timeout=(10, 45),
+    )
+    start.raise_for_status()
+    video_id = start.json().get("video_id")
+    upload_url = start.json().get("upload_url")
+    if not video_id or not upload_url:
+        raise RuntimeError("Facebook Reels did not return video_id/upload_url.")
+    with video_path.open("rb") as video_file:
+        upload = requests.post(
+            upload_url,
+            headers={
+                "Authorization": f"OAuth {token}",
+                "offset": "0",
+                "file_size": str(video_path.stat().st_size),
+            },
+            data=video_file,
+            timeout=(10, 180),
+        )
+    upload.raise_for_status()
+    finish = requests.post(
+        f"{GRAPH_ROOT}/{page_id}/video_reels",
+        params={
+            "access_token": token,
+            "upload_phase": "finish",
+            "video_id": video_id,
+            "video_state": "PUBLISHED",
+            "description": f"{metadata['title']}\n\n{metadata['description']}",
+        },
+        timeout=(10, 45),
+    )
+    finish.raise_for_status()
+    return {"channel": "facebook", "status": "published", "video_id": video_id}
 
 
 def _publish_instagram(account: str, page_id: str, caption: str, media_url: str) -> dict[str, Any]:
@@ -146,57 +190,97 @@ def publish() -> list[dict[str, Any]]:
     if os.getenv("PUBLISH_ENABLED", "").lower() != "true":
         print("Publishing skipped: set the PUBLISH_ENABLED Actions variable to true to opt in.")
         return []
-    videos = {
-        "main": Path(os.getenv("VIDEO_PATH_MAIN", "output/main/content.mp4")),
-        "second": Path(os.getenv("VIDEO_PATH_SECOND", "output/second_niche/content.mp4")),
-        "product": Path(os.getenv("VIDEO_PATH_PRODUCT", "output/product_store/content.mp4")),
-    }
+
+    six_variant_paths = (
+        "VIDEO_PATH_YOUTUBE_FIRST",
+        "VIDEO_PATH_YOUTUBE_SECOND",
+        "VIDEO_PATH_INSTAGRAM_FIRST",
+        "VIDEO_PATH_INSTAGRAM_SECOND",
+        "VIDEO_PATH_FACEBOOK_FIRST",
+        "VIDEO_PATH_FACEBOOK_SECOND",
+    )
+    use_six_account_matrix = all(os.getenv(name) for name in six_variant_paths)
+    if use_six_account_matrix:
+        videos = {
+            "youtube_first": Path(os.getenv("VIDEO_PATH_YOUTUBE_FIRST", "")),
+            "youtube_second": Path(os.getenv("VIDEO_PATH_YOUTUBE_SECOND", "")),
+            "instagram_first": Path(os.getenv("VIDEO_PATH_INSTAGRAM_FIRST", "")),
+            "instagram_second": Path(os.getenv("VIDEO_PATH_INSTAGRAM_SECOND", "")),
+            "facebook_first": Path(os.getenv("VIDEO_PATH_FACEBOOK_FIRST", "")),
+            "facebook_second": Path(os.getenv("VIDEO_PATH_FACEBOOK_SECOND", "")),
+        }
+        metadata_names = {
+            key: os.getenv(f"CONTENT_METADATA_{key.upper()}", f"output/{key}/plan.json")
+            for key in videos
+        }
+        metadata = {key: _load_metadata(path) for key, path in metadata_names.items()}
+        required_secrets = ("YT_CLIENT_SECRET_JSON", "YT_TOKEN_JSON", "META_ACCESS_TOKEN", "FB_PAGE_ID")
+        for name in required_secrets:
+            _env(name)
+    else:
+        videos = {
+            "main": Path(os.getenv("VIDEO_PATH_MAIN", "output/main/content.mp4")),
+            "second": Path(os.getenv("VIDEO_PATH_SECOND", "output/second_niche/content.mp4")),
+            "product": Path(os.getenv("VIDEO_PATH_PRODUCT", "output/product_store/content.mp4")),
+        }
+        metadata = {
+            "main": _load_metadata(os.getenv("CONTENT_METADATA_MAIN", "output/main/plan.json")),
+            "second": _load_metadata(os.getenv("CONTENT_METADATA_SECOND", "output/second_niche/plan.json")),
+            "product": _load_metadata(os.getenv("CONTENT_METADATA_PRODUCT", "output/product_store/plan.json")),
+        }
+        required_secrets = (
+            "YT_CLIENT_SECRET_JSON", "YT_TOKEN_JSON", "META_ACCESS_TOKEN", "FB_PAGE_ID",
+            "IG_PAGE_1_ID", "IG_PAGE_2_ID", "IG_PRODUCT_PAGE_ID",
+            "VIDEO_PUBLIC_URL_MAIN", "VIDEO_PUBLIC_URL_SECOND", "VIDEO_PUBLIC_URL_PRODUCT",
+        )
+        for name in required_secrets:
+            _env(name)
+
     for video_path in videos.values():
         if not video_path.is_file():
             raise FileNotFoundError(f"Video file not found: {video_path}")
-    required_secrets = (
-        "YT_CLIENT_SECRET_JSON",
-        "YT_TOKEN_JSON",
-        "META_ACCESS_TOKEN",
-        "FB_PAGE_ID",
-        "IG_PAGE_1_ID",
-        "IG_PAGE_2_ID",
-        "IG_PRODUCT_PAGE_ID",
-        "VIDEO_PUBLIC_URL_MAIN",
-        "VIDEO_PUBLIC_URL_SECOND",
-        "VIDEO_PUBLIC_URL_PRODUCT",
-    )
-    for name in required_secrets:
-        _env(name)
-    metadata = {
-        "main": _load_metadata(os.getenv("CONTENT_METADATA_MAIN", "output/main/plan.json")),
-        "second": _load_metadata(os.getenv("CONTENT_METADATA_SECOND", "output/second_niche/plan.json")),
-        "product": _load_metadata(os.getenv("CONTENT_METADATA_PRODUCT", "output/product_store/plan.json")),
-    }
+
     results: list[dict[str, Any]] = []
     failures: list[str] = []
-    destinations = [
-        ("youtube", lambda: _publish_youtube(videos["main"], metadata["main"])),
-        ("facebook", lambda: _publish_facebook(videos["main"], metadata["main"])),
-    ]
-    for account, page_id_name, variant, url_name in (
-        ("instagram_main", "IG_PAGE_1_ID", "main", "VIDEO_PUBLIC_URL_MAIN"),
-        ("instagram_second_niche", "IG_PAGE_2_ID", "second", "VIDEO_PUBLIC_URL_SECOND"),
-        ("instagram_product_store", "IG_PRODUCT_PAGE_ID", "product", "VIDEO_PUBLIC_URL_PRODUCT"),
-    ):
-        page_id = _env(page_id_name)
-        variant_metadata = metadata[variant]
-        destinations.append(
-            (
-                account,
-                lambda account=account, page_id=page_id, variant_metadata=variant_metadata, url_name=url_name: _publish_instagram(
-                    account,
-                    page_id,
-                    f"{variant_metadata['title']}\n\n{variant_metadata['description']}",
-                    _env(url_name),
-                ),
+    if use_six_account_matrix:
+        destinations = [
+            ("youtube_first", lambda: _publish_youtube(videos["youtube_first"], metadata["youtube_first"])),
+            ("youtube_second", lambda: _publish_youtube(videos["youtube_second"], metadata["youtube_second"])),
+            ("facebook_first", lambda: _publish_facebook_reel(videos["facebook_first"], metadata["facebook_first"])),
+            ("facebook_second", lambda: _publish_facebook_reel(videos["facebook_second"], metadata["facebook_second"])),
+        ]
+        instagram_page_id = os.getenv("IG_PAGE_1_ID") or os.getenv("IG_PAGE_2_ID")
+        if not instagram_page_id:
+            failures.append("instagram (missing IG_PAGE_1_ID or IG_PAGE_2_ID)")
+        else:
+            destinations.extend([
+                ("instagram_first", lambda: _publish_instagram(
+                    "instagram_first", instagram_page_id,
+                    f"{metadata['instagram_first']['title']}\n\n{metadata['instagram_first']['description']}",
+                    _env("VIDEO_PUBLIC_URL_INSTAGRAM_FIRST"),
+                )),
+                ("instagram_second", lambda: _publish_instagram(
+                    "instagram_second", instagram_page_id,
+                    f"{metadata['instagram_second']['title']}\n\n{metadata['instagram_second']['description']}",
+                    _env("VIDEO_PUBLIC_URL_INSTAGRAM_SECOND"),
+                )),
+            ])
+    else:
+        destinations = [
+            ("youtube", lambda: _publish_youtube(videos["main"], metadata["main"])),
+            ("facebook", lambda: _publish_facebook(videos["main"], metadata["main"])),
+        ]
+        for account, page_id_name, variant, url_name in (
+            ("instagram_main", "IG_PAGE_1_ID", "main", "VIDEO_PUBLIC_URL_MAIN"),
+            ("instagram_second_niche", "IG_PAGE_2_ID", "second", "VIDEO_PUBLIC_URL_SECOND"),
+            ("instagram_product_store", "IG_PRODUCT_PAGE_ID", "product", "VIDEO_PUBLIC_URL_PRODUCT"),
+        ):
+            page_id = _env(page_id_name)
+            variant_metadata = metadata[variant]
+            destinations.append(
+                (account, lambda account=account, page_id=page_id, variant_metadata=variant_metadata, url_name=url_name:
+                 _publish_instagram(account, page_id, f"{variant_metadata['title']}\n\n{variant_metadata['description']}", _env(url_name)))
             )
-        )
     for account, action in destinations:
         try:
             result = action()

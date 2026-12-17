@@ -11,6 +11,7 @@ TIMEOUT = (10, 90)
 _TEXT_MODELS = {
     "groq": os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
     "gemini": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+    "freellm": os.getenv("FREELLM_MODEL", "openai/gpt-oss-20b"),
     "github": os.getenv("GITHUB_MODELS_MODEL", "gpt-4o"),
 }
 _TEXT_PROVIDERS = (
@@ -22,6 +23,7 @@ _TEXT_PROVIDERS = (
         ("gemini", os.getenv(f"GEMINI_API_KEY_{index}", ""))
         for index in range(1, 4)
     ),
+    ("freellm", os.getenv("FREELLM_API_KEY", "")),
     *(
         ("github", os.getenv(f"GH_PAT_{index}", ""))
         for index in range(1, 3)
@@ -51,11 +53,12 @@ def _post_chat(provider: str, key: str, messages: list[dict[str, str]]) -> str:
         response.raise_for_status()
         return response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
 
-    url = (
-        "https://api.groq.com/openai/v1/chat/completions"
-        if provider == "groq"
-        else "https://models.inference.ai.azure.com/chat/completions"
-    )
+    if provider == "groq":
+        url = "https://api.groq.com/openai/v1/chat/completions"
+    elif provider == "freellm":
+        url = os.getenv("FREELLM_API_URL", "https://api.freellm.com/v1/chat/completions")
+    else:
+        url = "https://models.inference.ai.azure.com/chat/completions"
     response = requests.post(
         url,
         headers={"Authorization": f"Bearer {key}"},

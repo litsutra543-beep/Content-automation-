@@ -2,7 +2,8 @@ name: Autopilot content
 
 on:
   schedule:
-    - cron: "30 2 * * *"
+    - cron: "30 1 * * *"
+    - cron: "30 11 * * *"
   workflow_dispatch:
     inputs:
       topic:
@@ -47,6 +48,7 @@ jobs:
           GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          FREELLM_API_KEY: ${{ secrets.FREELLM_API_KEY }}
           GH_PAT_1: ${{ secrets.GH_PAT_1 }}
           GH_PAT_2: ${{ secrets.GH_PAT_2 }}
           HF_TOKEN_1: ${{ secrets.HF_TOKEN_1 }}

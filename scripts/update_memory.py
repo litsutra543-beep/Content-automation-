@@ -31,12 +31,17 @@ def update_memory(
     memory_dir.mkdir(parents=True, exist_ok=True)
     defaults = {
         "skill.md": (
-            "# Autopilot work skills\n\n"
-            "- Keep generated scripts factual, original, and audience-specific.\n"
-            "- Verify platform permissions and publishing state before automated release.\n"
-            "- Never store credentials or personal data in memory files.\n"
+            "# Hermes Work Brain & SOP\n\n"
+            "- Generate 100% English content for YouTube, Instagram, and Facebook.\n"
+            "- YouTube (2/day): ricks_clips01 2.5D historical scams, heists, and true stories.\n"
+            "- Instagram (2/day): Roblox-style blocky Blender 3D stories and relatable reels.\n"
+            "- Facebook (2/day): 48 Laws of Power, dark psychology, and rich people tricks in 2D stickman form.\n"
+            "- Keep scripts factual and original; never store credentials or personal data.\n"
         ),
-        "vedikamemory.md": "# Vedika project work log\n\nThis file records project topics and workflow IDs only.\n",
+        "vedikamemory.md": (
+            "# Vedika Relationship & Reach Memory\n\n"
+            "Store confirmed project conversations and YT/IG/FB reach metrics only.\n"
+        ),
     }
     for filename, initial_content in defaults.items():
         target = memory_dir / filename
@@ -46,6 +51,14 @@ def update_memory(
     persona = memory_dir / "vedikapersona.md"
     if not persona.exists() and soul_path.is_file():
         shutil.copyfile(soul_path, persona)
+    elif not persona.exists():
+        persona.write_text(
+            "# Vedika Soul & Safety Shield\n\n"
+            "Vedika is Operations & Content Coordinator at Indus Group of Communications, Sector 62, Noida.\n"
+            "Use warm, responsible Hinglish/Hindi; include Hori, Ichika, Sakura traits and an affectionate, professional Boss/Jatin subtext.\n"
+            "Ground time in Asia/Kolkata/IST and Greater Noida weather only when verified. Protect family and stranger information and never impersonate anyone.\n",
+            encoding="utf-8",
+        )
 
     run_id = os.getenv("GITHUB_RUN_ID", "local")
     if plan_path and plan_path.is_file():
