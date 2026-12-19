@@ -27,6 +27,9 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Scan tracked and untracked files for credentials
         run: bash scripts/secret_scan.sh
       - name: Install runtime, media tools, and integrations
@@ -36,7 +39,7 @@ jobs:
           GH_PAT_1: ${{ secrets.GH_PAT_1 }}
           GH_PAT_2: ${{ secrets.GH_PAT_2 }}
         run: bash scripts/sync_memory.sh pull
-      - name: Generate narrated English YouTube, Instagram, and Facebook videos
+      - name: Generate and style-check Ricks Clips videos for all platforms
         env:
           CONTENT_BATCH: evening
           TOPIC: ${{ inputs.topic }}
@@ -60,15 +63,6 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: bash scripts/generate_content.sh
-      - name: Upload Instagram media to public storage
-        id: media
-        env:
-          RCLONE_CONFIG_DATA: ${{ secrets.RCLONE_CONFIG_DATA }}
-          RCLONE_REMOTE_PATH: ${{ secrets.RCLONE_REMOTE_PATH }}
-          RCLONE_PUBLIC_BASE_URL: ${{ secrets.RCLONE_PUBLIC_BASE_URL }}
-        run: |
-          run_path="runs/${GITHUB_RUN_ID}"
-          bash scripts/upload_public_media.sh output/instagram/content.mp4 instagram_url "$run_path/instagram.mp4"
       - name: Publish this batch to all three accounts
         env:
           PUBLISH_ENABLED: "true"
@@ -78,7 +72,6 @@ jobs:
           CONTENT_METADATA_YOUTUBE: output/youtube/plan.json
           CONTENT_METADATA_INSTAGRAM: output/instagram/plan.json
           CONTENT_METADATA_FACEBOOK: output/facebook/plan.json
-          VIDEO_PUBLIC_URL_INSTAGRAM: ${{ steps.media.outputs.instagram_url }}
           YT_CLIENT_SECRET_JSON: ${{ secrets.YT_CLIENT_SECRET_JSON }}
           YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
           META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}

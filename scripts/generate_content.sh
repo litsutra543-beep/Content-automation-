@@ -3,6 +3,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+if [[ -x "$ROOT/tools/.venv/bin/python" ]]; then
+  export PATH="$ROOT/tools/.venv/bin:$PATH"
+fi
 
 batch="${CONTENT_BATCH:-manual}"
 if [[ "$batch" == "evening" ]]; then
@@ -15,6 +18,13 @@ else
   facebook_topic="${FB_MORNING_TOPIC:-A practical lesson about power and persuasion}"
 fi
 
-python -m src.video_factory --channel youtube --topic "$youtube_topic" --output-dir output/youtube
-python -m src.video_factory --channel instagram --topic "$instagram_topic" --output-dir output/instagram
-python -m src.video_factory --channel facebook --topic "$facebook_topic" --output-dir output/facebook
+python -m src.seo_planner --topic "$youtube_topic" --output output/youtube/plan.json
+bash scripts/render_ricks_clip.sh \
+  --plan output/youtube/plan.json \
+  --output output/youtube/content.mp4
+
+for channel in instagram facebook; do
+  mkdir -p "output/$channel"
+  cp output/youtube/content.mp4 "output/$channel/content.mp4"
+  cp output/youtube/plan.json "output/$channel/plan.json"
+done

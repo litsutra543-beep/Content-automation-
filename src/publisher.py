@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,7 @@ import requests
 
 GRAPH_VERSION = os.getenv("META_GRAPH_VERSION", "v21.0")
 GRAPH_ROOT = f"https://graph.facebook.com/{GRAPH_VERSION}"
+GITHUB_API_ROOT = "https://api.github.com"
 
 
 def _env(name: str) -> str:
@@ -211,11 +214,12 @@ def _publish_daily_batch() -> list[dict[str, Any]]:
         ("youtube", lambda: _publish_youtube(video_paths["youtube"], metadata["youtube"])),
         (
             "instagram",
-            lambda: _publish_instagram(
+            lambda: _publish_instagram_video(
                 "instagram",
                 _env("IG_PAGE_1_ID"),
                 f"{metadata['instagram']['title']}\n\n{metadata['instagram']['description']}",
-                _env("VIDEO_PUBLIC_URL_INSTAGRAM"),
+                video_paths["instagram"],
+                "VIDEO_PUBLIC_URL_INSTAGRAM",
             ),
         ),
         ("facebook", lambda: _publish_facebook_reel(video_paths["facebook"], metadata["facebook"])),
@@ -276,6 +280,118 @@ def _publish_instagram(account: str, page_id: str, caption: str, media_url: str)
     return {"channel": account, "status": "published", "media_id": published.get("id")}
 
 
+def _github_api_request(method: str, path: str, token: str, **kwargs: Any) -> requests.Response:
+    response = requests.request(
+        method,
+        f"{GITHUB_API_ROOT}/{path.lstrip('/')}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        timeout=(10, 180),
+        **kwargs,
+    )
+    response.raise_for_status()
+    return response
+
+
+@contextlib.contextmanager
+def _temporary_github_video(video_path: Path):
+    """Expose one MP4 through a short-lived Release asset for Meta's video fetch."""
+    token = _env("GH_PAT_1")
+    repository = os.getenv("GITHUB_REPOSITORY", "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise RuntimeError("GITHUB_REPOSITORY must identify the public repository used for temporary media.")
+
+    repository_path = f"repos/{repository}"
+    repository_response = _github_api_request("GET", repository_path, token)
+    if repository_response.json().get("private") is not False:
+        raise RuntimeError("Temporary Instagram hosting requires a public GitHub repository.")
+
+    tag = f"ig-media-{os.getenv('GITHUB_RUN_ID', 'local')}-{uuid.uuid4().hex[:12]}"
+    release_id: int | None = None
+    upload_url: str | None = None
+    primary_error: Exception | None = None
+    try:
+        created = _github_api_request(
+            "POST",
+            f"{repository_path}/releases",
+            token,
+            json={
+                "tag_name": tag,
+                "name": f"Temporary Instagram media {tag}",
+                "draft": False,
+                "prerelease": True,
+            },
+        ).json()
+        release_id = int(created["id"])
+        upload_url = str(created["upload_url"]).split("{", 1)[0]
+        if not upload_url.startswith("https://uploads.github.com/"):
+            raise RuntimeError("GitHub returned an unexpected Release asset upload endpoint.")
+        with video_path.open("rb") as media_file:
+            asset = requests.post(
+                upload_url,
+                params={"name": "instagram-video.mp4"},
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                    "Content-Type": "video/mp4",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                },
+                data=media_file,
+                timeout=(10, 600),
+            )
+        asset.raise_for_status()
+        media_url = str(asset.json().get("browser_download_url", ""))
+        if not media_url.startswith("https://") or not media_url.lower().endswith(".mp4"):
+            raise RuntimeError("GitHub did not return a public HTTPS MP4 asset URL.")
+        yield media_url
+    except Exception as exc:
+        primary_error = exc
+    finally:
+        cleanup_errors: list[Exception] = []
+        if release_id is not None:
+            try:
+                _github_api_request("DELETE", f"{repository_path}/releases/{release_id}", token)
+            except Exception as exc:
+                cleanup_errors.append(exc)
+            try:
+                _github_api_request(
+                    "DELETE",
+                    f"{repository_path}/git/refs/tags/{tag}",
+                    token,
+                )
+            except Exception as exc:
+                cleanup_errors.append(exc)
+
+        if cleanup_errors:
+            if primary_error is not None:
+                raise ExceptionGroup(
+                    "Instagram publishing failed and temporary GitHub media cleanup was incomplete.",
+                    [primary_error, *cleanup_errors],
+                )
+            raise RuntimeError(
+                "Instagram publishing finished, but temporary GitHub media cleanup failed."
+            ) from cleanup_errors[0]
+        if primary_error is not None:
+            raise primary_error
+
+
+def _publish_instagram_video(
+    account: str,
+    page_id: str,
+    caption: str,
+    video_path: Path,
+    configured_url_name: str,
+) -> dict[str, Any]:
+    configured_url = os.getenv(configured_url_name, "").strip()
+    if configured_url:
+        return _publish_instagram(account, page_id, caption, configured_url)
+    with _temporary_github_video(video_path) as media_url:
+        return _publish_instagram(account, page_id, caption, media_url)
+
+
 def publish() -> list[dict[str, Any]]:
     if os.getenv("PUBLISH_ENABLED", "").lower() != "true":
         print("Publishing skipped: set the PUBLISH_ENABLED Actions variable to true to opt in.")
@@ -329,7 +445,6 @@ def publish() -> list[dict[str, Any]]:
         required_secrets = (
             "YT_CLIENT_SECRET_JSON", "YT_TOKEN_JSON", "META_ACCESS_TOKEN", "FB_PAGE_ID",
             "IG_PAGE_1_ID", "IG_PAGE_2_ID", "IG_PRODUCT_PAGE_ID",
-            "VIDEO_PUBLIC_URL_MAIN", "VIDEO_PUBLIC_URL_SECOND", "VIDEO_PUBLIC_URL_PRODUCT",
         )
         for name in required_secrets:
             _env(name)
@@ -352,15 +467,17 @@ def publish() -> list[dict[str, Any]]:
             failures.append("instagram (missing IG_PAGE_1_ID or IG_PAGE_2_ID)")
         else:
             destinations.extend([
-                ("instagram_first", lambda: _publish_instagram(
+                ("instagram_first", lambda: _publish_instagram_video(
                     "instagram_first", instagram_page_id,
                     f"{metadata['instagram_first']['title']}\n\n{metadata['instagram_first']['description']}",
-                    _env("VIDEO_PUBLIC_URL_INSTAGRAM_FIRST"),
+                    videos["instagram_first"],
+                    "VIDEO_PUBLIC_URL_INSTAGRAM_FIRST",
                 )),
-                ("instagram_second", lambda: _publish_instagram(
+                ("instagram_second", lambda: _publish_instagram_video(
                     "instagram_second", instagram_page_id,
                     f"{metadata['instagram_second']['title']}\n\n{metadata['instagram_second']['description']}",
-                    _env("VIDEO_PUBLIC_URL_INSTAGRAM_SECOND"),
+                    videos["instagram_second"],
+                    "VIDEO_PUBLIC_URL_INSTAGRAM_SECOND",
                 )),
             ])
     else:
@@ -376,8 +493,15 @@ def publish() -> list[dict[str, Any]]:
             page_id = _env(page_id_name)
             variant_metadata = metadata[variant]
             destinations.append(
-                (account, lambda account=account, page_id=page_id, variant_metadata=variant_metadata, url_name=url_name:
-                 _publish_instagram(account, page_id, f"{variant_metadata['title']}\n\n{variant_metadata['description']}", _env(url_name)))
+                (account, lambda account=account, page_id=page_id, variant_metadata=variant_metadata,
+                 video_path=videos[variant], url_name=url_name:
+                 _publish_instagram_video(
+                     account,
+                     page_id,
+                     f"{variant_metadata['title']}\n\n{variant_metadata['description']}",
+                     video_path,
+                     url_name,
+                 ))
             )
     for account, action in destinations:
         try:

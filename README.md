@@ -42,22 +42,15 @@ YT_TOKEN_JSON
 META_ACCESS_TOKEN
 FB_PAGE_ID
 IG_PAGE_1_ID
-RCLONE_CONFIG_DATA
-RCLONE_REMOTE_PATH
-RCLONE_PUBLIC_BASE_URL
 ```
 
-`GH_PAT_1` needs permission to create a private repository and read/write it. The first workflow
-run creates `indus-memory-vault` if it is missing, initializes only missing Markdown files, and
-pulls/pushes memory. `GH_PAT_2`, `HF_TOKEN_1`, and additional provider keys are optional fallbacks.
-Telegram values are only needed for `vedika-report.yml`.
-
-The Rclone values are required for Instagram publishing. `RCLONE_REMOTE_PATH` and
-`RCLONE_PUBLIC_BASE_URL` are configuration values, not sensitive credentials, but can be stored
-as Actions secrets to keep all workflow inputs together. A public R2 bucket/domain must already
-be enabled, and `RCLONE_CONFIG_DATA` must contain Rclone's S3-compatible access key/secret.
-`CF_API_TOKEN` alone is not an Rclone S3 credential. This one-time provider setup cannot be
-inferred from the other secrets.
+`GH_PAT_1` needs repository contents write access for this public repository's temporary Release
+assets, plus the existing permissions needed to create/read/write the private
+`indus-memory-vault`. Instagram videos are publicly fetchable from a temporary Release asset while
+Meta processes and publishes the Reel; the Release and tag are deleted immediately afterward.
+This uses GitHub storage and API quotas and is not a guaranteed or unlimited hosting service.
+`GH_PAT_2`, `HF_TOKEN_1`, and additional provider keys are optional fallbacks. Telegram values are
+only needed for `vedika-report.yml`.
 
 `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_D1_DATABASE_ID`, `SUPABASE_URL`, and `SUPABASE_KEY` are
 accepted in the workflow environment but not currently used by this implementation.
@@ -76,18 +69,17 @@ COMPETITOR_URL
 
 ## Runtime design and current boundaries
 
-- `scripts/setup_tools.sh` installs `uv`, Ubuntu media tools, Python dependencies, and shallow
-  checkouts of helper/reference repositories. It excludes NeonClipping and browser-use.
+- `scripts/setup_tools.sh` installs `uv`, FFmpeg, Python dependencies, Hermes, the supplied
+  Ricks Clips style kit, and the Ricks Clips checker. The two supplied ZIPs are stored in
+  `vendor/ricksclips/` so GitHub Actions can install the same tools on every clean runner.
 - `scripts/secret_scan.sh` scans tracked and untracked non-ignored files before each workflow.
 - `scripts/sync_memory.sh` creates/pulls the private vault, preserves existing Markdown content,
   and commits updated memory at workflow exit.
-- `src/llm_router.py` rotates configured Groq, Gemini, FreeLLM, GitHub Models, and Hugging Face
-  credentials without logging values.
-- `src/seo_planner.py` uses Google Trends and saved reach metrics as planning context; public
-  page extraction is plain HTTP and does not launch a browser.
-- `src/video_factory.py` synthesizes narration per sentence, measures each audio segment, uses
-  Blender-generated YouTube/Instagram scene images and a stick-figure Facebook scene, applies a
-  slow pan/zoom, and overlays centered ASS captions before encoding 9:16 MP4.
+- `src/seo_planner.py` creates the English narration plan using configured LLM credentials and
+  saved topic memory.
+- `scripts/render_ricks_clip.sh` uses the style kit's Three.js renderer and Edge TTS to create a
+  vertical video, then runs the supplied checker and saves its report next to the video.
+- The same checked video and plan are copied to the Instagram and Facebook publishing paths.
 - `src/publisher.py` uploads one video to each platform, records published IDs, and requests
   recent YouTube/Meta metrics. Actual publishing depends on channel ownership, OAuth scopes,
   Meta app review/permissions, API availability, and media hosting.
@@ -95,15 +87,24 @@ COMPETITOR_URL
   It does not place calls or use corporate impersonation. Time is based on Asia/Kolkata; weather
   is not asserted unless separately verified.
 
-The supporting Hermes, OmniRoute, Stickman-Studio, OpenMotion, Polotno, FFmpeg-skill, and Postiz
-repositories are cloned as supporting tools/reference checkouts; their independent apps are not
-silently treated as stable libraries. The current Facebook visual is a generated stick-figure
-scene, not a renderer driven by Stickman-Studio/OpenMotion.
+Hermes is retained under the ignored `tools/` directory as requested. The previous renderer
+checkouts are no longer installed or needed by the Ricks Clips workflows.
 
 ## Local checks
 
 ```bash
 bash scripts/secret_scan.sh
-python -m compileall -q src vedika scripts tests
-python -m unittest discover -s tests -q
+PYTHON=tools/.venv/bin/python
+"$PYTHON" -m compileall -q src vedika scripts tests
+"$PYTHON" -m unittest discover -s tests -q
 ```
+
+The Ricks renderer setup installs FFmpeg/ffprobe, the supplied tool ZIPs, Node.js 22+, and
+Playwright Chromium. Actions saves both the generated videos and checker reports as artifacts.
+
+## Ricks Clips workflow
+
+The morning and evening Actions workflows render the YouTube narration with the supplied Ricks
+Clips style kit, run the supplied checker, and upload the MP4 and QA report as run artifacts.
+The workflow requires the existing LLM and publishing secrets listed above; ZIP contents and
+third-party credentials are never read from repository secrets.
